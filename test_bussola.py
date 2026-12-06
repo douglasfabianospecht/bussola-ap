@@ -1,0 +1,91 @@
+"""Testes do Factory Method e dos cinco serviços. Correr com: python -m unittest -v"""
+import unittest
+from datetime import date
+
+import dominio
+from app import app
+from atividades import (Atividade, CriadorAtividade, Entrega, Leitura, ParticipacaoForum,
+                        TesteFormativo, criador_para)
+
+HOJE = date(2026, 12, 6)
+
+
+class FactoryMethodTest(unittest.TestCase):
+    def test_cada_tipo_cria_a_classe_certa(self):
+        base = {"id": "x", "titulo": "t", "topico": 1, "prazo": "2026-12-01"}
+        esperado = {"leitura": Leitura, "teste": TesteFormativo, "forum": ParticipacaoForum, "entrega": Entrega}
+        for tipo, classe in esperado.items():
+            a = criador_para(tipo).construir({**base, "tipo": tipo})
+            self.assertIsInstance(a, classe)
+            self.assertIsInstance(a, Atividade)
+
+    def test_regras_de_conclusao_diferentes(self):
+        base = {"id": "x", "titulo": "t", "topico": 1, "prazo": "2026-12-01"}
+        teste = criador_para("teste").construir({**base, "nota_minima": 60})
+        self.assertTrue(teste.concluida({"nota": 60}))
+        self.assertFalse(teste.concluida({"nota": 59}))
+        forum = criador_para("forum").construir({**base, "mensagens_minimas": 2})
+        self.assertFalse(forum.concluida({"mensagens": 1}))
+        self.assertTrue(forum.em_atraso({}, HOJE))
+
+    def test_campo_em_falta_e_tipo_desconhecido(self):
+        with self.assertRaises(ValueError):
+            criador_para("leitura").construir({"id": "x", "titulo": "t", "topico": 1})
+        with self.assertRaises(ValueError):
+            criador_para("podcast")
+
+    def test_tipo_novo_sem_mexer_no_motor(self):
+        class Podcast(Atividade):
+            tipo = "podcast"
+            def concluida(self, registo):
+                return registo.get("minutos", 0) >= 20
+
+        class CriadorPodcast(CriadorAtividade):
+            def criar_atividade(self, comuns, dados):
+                return Podcast(**comuns)
+
+        a = CriadorPodcast().construir({"id": "p", "titulo": "t", "topico": 1, "prazo": "2026-12-01"})
+        r = dominio.calcular_progresso([a], {"p": {"minutos": 25}}, HOJE)
+        self.assertEqual(r["atividades_concluidas"], 1)
+
+
+class ProgressoTest(unittest.TestCase):
+    def test_valores_dos_estudantes_de_exemplo(self):
+        roteiro = dominio.montar_roteiro("22304")
+        self.assertEqual(len(roteiro), 12)
+        r1 = dominio.calcular_progresso(roteiro, dominio.REGISTOS_EXEMPLO["1001"], HOJE)
+        r2 = dominio.calcular_progresso(roteiro, dominio.REGISTOS_EXEMPLO["1002"], HOJE)
+        self.assertEqual(r1["atividades_concluidas"], 10)
+        self.assertEqual(r1["atividades_em_atraso"], 0)
+        self.assertTrue(r1["em_dia_topico_atual"])
+        self.assertEqual(r2["atividades_em_atraso"], 4)
+        self.assertFalse(r2["em_dia_topico_atual"])
+
+
+class ServicosTest(unittest.TestCase):
+    def setUp(self):
+        self.c = app.test_client()
+
+    def test_registo_e_contrato_inalterados(self):
+        self.assertEqual(len(self.c.get("/json-params").get_json()), 7)
+        lista = self.c.get("/analytics-list").get_json()
+        self.assertEqual((len(lista["quantAnalytics"]), len(lista["qualAnalytics"])), (9, 3))
+        self.assertEqual(set(self.c.get("/").get_json()),
+                         {"name", "config_url", "json_params_url", "user_url", "analytics_url", "analytics_list_url"})
+
+    def test_deploy_e_analytics(self):
+        url = self.c.get("/deploy?activityID=fm1").get_data(as_text=True)
+        self.assertTrue(url.endswith("/atividade?activityID=fm1"))
+        dados = self.c.post("/analytics", json={"activityID": "fm1"}).get_json()
+        self.assertEqual(len(dados), 2)
+        nomes = [q["name"] for q in dados[0]["quantAnalytics"]]
+        self.assertEqual(nomes, [a["name"] for a in dominio.CONTRATO_ANALYTICS["quantAnalytics"]])
+
+    def test_roteiro_mostra_classes_criadas(self):
+        r = self.c.get("/roteiro?activityID=fm1").get_json()
+        classes = {a["classe"] for a in r["atividades"]}
+        self.assertEqual(classes, {"Leitura", "TesteFormativo", "ParticipacaoForum", "Entrega"})
+
+
+if __name__ == "__main__":
+    unittest.main()

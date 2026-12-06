@@ -1,6 +1,6 @@
 # Bússola – Roteiro de UC (Activity Provider para a Inven!RA)
 
-Projeto da UC Arquitetura e Padrões de Software (UAb, 2026/27). Semana 1 do Tópico 4: servidor RESTful que responde, com dados de exemplo, aos cinco pedidos da Inven!RA. O serviço "Provide activity" fica para uma fase seguinte.
+Projeto da UC Arquitetura e Padrões de Software (UAb, 2026/27). Tópico 4: servidor RESTful que responde aos cinco pedidos da Inven!RA (semana 1) e aplica o padrão de criação Factory Method às atividades do roteiro (semanas 2-3). O serviço "Provide activity" fica para uma fase seguinte.
 
 Tecnologia: Python 3, Flask e Gunicorn, alojado no Render.
 
@@ -15,7 +15,24 @@ Tecnologia: Python 3, Flask e Gunicorn, alojado no Render.
 | analytics_list_url | `GET /analytics-list` | JSON com `qualAnalytics` e `quantAnalytics` |
 | analytics_url | `POST /analytics` com `{"activityID": "<id>"}` | Analíticas de exemplo por estudante |
 
+Serviço auxiliar, fora do contrato da Inven!RA: `GET /roteiro?activityID=<id>` lista as atividades criadas para a instância, com a classe concreta de cada uma.
+
 As analíticas qualitativas do tipo URL apontam para `GET /qual/pagina_progresso` e `GET /qual/grafico_horas`.
+
+## Padrão de criação: Factory Method
+
+O roteiro de uma UC é uma lista de itens com um campo `tipo` (`leitura`, `teste`, `forum`, `entrega`). Cada tipo tem uma regra de conclusão própria. O `GestorRoteiros` (`dominio.montar_roteiro`) pede ao criador do tipo que construa a atividade e nunca instancia as classes concretas. O `MotorProgresso` (`dominio.calcular_progresso`) só usa a interface `Atividade` (`concluida`, `em_atraso`).
+
+| Papel no GoF | Classe (em `atividades.py`) |
+|---|---|
+| Product | `Atividade` |
+| ConcreteProduct | `Leitura`, `TesteFormativo`, `ParticipacaoForum`, `Entrega` |
+| Creator | `CriadorAtividade` (`construir()` valida os campos comuns e chama o factory method `criar_atividade()`) |
+| ConcreteCreator | `CriadorLeitura`, `CriadorTesteFormativo`, `CriadorParticipacaoForum`, `CriadorEntrega` |
+
+As analíticas `percentagem_roteiro`, `topicos_concluidos`, `atividades_concluidas`, `atividades_em_atraso` e `em_dia_topico_atual` são calculadas a partir destes objetos. O contrato de analíticas não mudou.
+
+Para acrescentar um tipo novo: criar a subclasse de `Atividade`, a subclasse de `CriadorAtividade` e registá-la em `CRIADORES`.
 
 ## Executar localmente
 
@@ -37,6 +54,14 @@ No plano gratuito o serviço hiberna sem uso; o primeiro pedido pode demorar cer
 
 ## Testar
 
+Testes automáticos (Factory Method e os cinco serviços):
+
+```
+python -m unittest -v
+```
+
+Contra o servidor publicado:
+
 ```
 curl https://<url>/json-params
 curl https://<url>/analytics-list
@@ -49,4 +74,6 @@ A página de configuração abre-se diretamente no browser: `https://<url>/confi
 ## Estrutura
 
 - `app.py`: rotas HTTP; corresponde ao AdaptadorInvenRA da arquitetura do Tópico 3.
-- `dominio.py`: parâmetros, contrato de analíticas, catálogo de UC, instâncias e analíticas de exemplo (versão simplificada de GestorInstancias, GestorRoteiros e ServicoAnalytics). Nesta fase os dados ficam em memória.
+- `atividades.py`: padrão Factory Method (Product, ConcreteProducts, Creator, ConcreteCreators).
+- `dominio.py`: parâmetros, contrato de analíticas, catálogo de UC, roteiro de exemplo, instâncias, cálculo do progresso e analíticas (versão simplificada de GestorInstancias, GestorRoteiros, MotorProgresso e ServicoAnalytics). Nesta fase os dados ficam em memória.
+- `test_bussola.py`: testes automáticos.

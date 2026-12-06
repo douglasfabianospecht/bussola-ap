@@ -7,6 +7,9 @@ Serviços implementados (os cinco URL fixos do ficheiro de registo):
   GET  /analytics-list    -> analytics_list_url  (analíticas disponíveis)
   POST /analytics         -> analytics_url       (analíticas de uma instância)
 
+Serviço auxiliar (fora do contrato da Inven!RA, para inspeção):
+  GET  /roteiro?activityID=...  -> atividades criadas pelo Factory Method
+
 O serviço "Provide activity" ainda não está implementado, como pede o enunciado.
 Neste ficheiro fica o papel do AdaptadorInvenRA da arquitetura do Tópico 3:
 traduz os pedidos HTTP da Inven!RA em chamadas aos serviços de domínio.
@@ -137,6 +140,15 @@ def analytics():
     if not activity_id:
         return jsonify({"erro": "O corpo JSON deve conter activityID"}), 400
     return jsonify(dominio.obter_analytics(activity_id, base_url()))
+
+
+# ------------------------------- roteiro da instância (inspeção do Factory Method)
+@app.get("/roteiro")
+def roteiro():
+    activity_id = request.args.get("activityID")
+    if not activity_id:
+        return jsonify({"erro": "Falta o parâmetro activityID"}), 400
+    return jsonify(dominio.descrever_roteiro(activity_id))
 
 
 # ------------------------------------------- páginas das analíticas qualitativas
