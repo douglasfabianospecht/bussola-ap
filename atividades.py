@@ -27,11 +27,16 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import date
 
+from roteiro import ElementoRoteiro
+
 
 # ============================================================== Product
 @dataclass
-class Atividade(ABC):
-    """Atividade de um roteiro de UC (Product)."""
+class Atividade(ElementoRoteiro):
+    """Atividade de um roteiro de UC.
+
+    Product no Factory Method (Tópico 4) e Leaf no Composite (Tópico 5): é a
+    folha da árvore UC -> tópicos -> atividades definida em roteiro.py."""
     id: str
     titulo: str
     topico: int
@@ -47,10 +52,35 @@ class Atividade(ABC):
     def em_atraso(self, registo: dict, hoje: date) -> bool:
         return hoje > self.prazo and not self.concluida(registo)
 
-    def descrever(self) -> dict:
-        return {"id": self.id, "tipo": self.tipo, "classe": type(self).__name__,
-                "titulo": self.titulo, "topico": self.topico,
-                "prazo": self.prazo.isoformat(), "horas_previstas": self.horas_previstas}
+    # ---- operações do Component (Composite), respondidas pela folha
+    @property
+    def nome(self):
+        return self.titulo
+
+    def contar_atividades(self):
+        return 1
+
+    def contar_concluidas(self, registos):
+        return int(self.concluida(registos.get(self.id, {})))
+
+    def contar_em_atraso(self, registos, hoje):
+        return int(self.em_atraso(registos.get(self.id, {}), hoje))
+
+    def prazo_final(self):
+        return self.prazo
+
+    def folhas(self):
+        return [self]
+
+    def descrever(self, registos=None, hoje=None) -> dict:
+        d = {"id": self.id, "tipo": self.tipo, "classe": type(self).__name__,
+             "titulo": self.titulo, "topico": self.topico,
+             "prazo": self.prazo.isoformat(), "horas_previstas": self.horas_previstas}
+        if registos is not None:
+            d["concluido"] = self.concluido(registos)
+            if hoje is not None:
+                d["em_atraso"] = bool(self.contar_em_atraso(registos, hoje))
+        return d
 
 
 # ====================================================== ConcreteProducts
@@ -70,8 +100,8 @@ class TesteFormativo(Atividade):
     def concluida(self, registo):
         return registo.get("nota", -1) >= self.nota_minima
 
-    def descrever(self):
-        return {**super().descrever(), "nota_minima": self.nota_minima}
+    def descrever(self, registos=None, hoje=None):
+        return {**super().descrever(registos, hoje), "nota_minima": self.nota_minima}
 
 
 @dataclass
@@ -82,8 +112,8 @@ class ParticipacaoForum(Atividade):
     def concluida(self, registo):
         return registo.get("mensagens", 0) >= self.mensagens_minimas
 
-    def descrever(self):
-        return {**super().descrever(), "mensagens_minimas": self.mensagens_minimas}
+    def descrever(self, registos=None, hoje=None):
+        return {**super().descrever(registos, hoje), "mensagens_minimas": self.mensagens_minimas}
 
 
 @dataclass

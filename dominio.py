@@ -4,15 +4,18 @@ Agrupa, de forma simplificada, o GestorInstancias, o GestorRoteiros, o
 MotorProgresso e o ServicoAnalytics da arquitetura do Tópico 3. Nesta fase os
 dados ficam em memória; a persistência (PostgreSQL) entra nas fases seguintes.
 
-Semanas 2-3: o roteiro de cada UC passou a ser montado com o padrão Factory
-Method (ver atividades.py). As analíticas de progresso (percentagem, atividades
-concluídas e em atraso, tópicos concluídos, em dia no tópico atual) são agora
-calculadas a partir desses objetos, em vez de valores fixos.
+Tópico 4: as atividades do roteiro são criadas com o padrão Factory Method
+(ver atividades.py).
+Tópico 5: o roteiro passou a ser uma árvore UC -> tópicos -> atividades com o
+padrão Composite (ver roteiro.py). As analíticas de progresso (percentagem,
+atividades concluídas e em atraso, tópicos concluídos, em dia no tópico atual)
+são calculadas perguntando à árvore, sem distinguir folhas de grupos.
 """
 from datetime import date, datetime, timezone
 from urllib.parse import quote
 
-from atividades import Atividade, criador_para
+from atividades import criador_para
+from roteiro import ElementoRoteiro, RoteiroUC, Topico
 
 # Os 7 parâmetros entregues no Tópico 2 (json_params_url)
 PARAMETROS = [
@@ -72,6 +75,13 @@ ROTEIROS_EXEMPLO = {
 }
 UC_POR_OMISSAO = "22304"
 
+# Nomes dos tópicos (nível intermédio da árvore)
+NOMES_TOPICOS = {
+    "22304": {1: "Contrato de aprendizagem", 2: "Design de software e Lei de Demeter",
+              3: "Arquitetura e estilos arquitetónicos", 4: "Padrões de criação",
+              5: "Padrões de estrutura"},
+}
+
 # Instâncias criadas por deploy (GestorInstancias, em memória)
 INSTANCIAS = {}
 
@@ -107,11 +117,22 @@ def listar_ucs():
 
 
 # ------------------------------------------------------- GestorRoteiros
-def montar_roteiro(uc_codigo=UC_POR_OMISSAO):
-    """Cria os objetos Atividade do roteiro. Não conhece as classes concretas:
-    pede ao criador do tipo de cada item que a construa (Factory Method)."""
-    itens = ROTEIROS_EXEMPLO.get(uc_codigo, ROTEIROS_EXEMPLO[UC_POR_OMISSAO])
-    return [criador_para(item["tipo"]).construir(item) for item in itens]
+def montar_roteiro(uc_codigo=UC_POR_OMISSAO) -> RoteiroUC:
+    """Monta a árvore do roteiro (Composite). As folhas são criadas pelo
+    criador do tipo de cada item (Factory Method) e penduradas no tópico."""
+    if uc_codigo not in ROTEIROS_EXEMPLO:
+        uc_codigo = UC_POR_OMISSAO
+    nome_uc = next(u["nome"] for u in UCS if u["codigo"] == uc_codigo)
+    raiz = RoteiroUC(uc_codigo, nome_uc)
+    topicos = {}
+    for item in ROTEIROS_EXEMPLO[uc_codigo]:
+        atividade = criador_para(item["tipo"]).construir(item)
+        n = atividade.topico
+        if n not in topicos:
+            topicos[n] = Topico(n, NOMES_TOPICOS.get(uc_codigo, {}).get(n))
+            raiz.adicionar(topicos[n])
+        topicos[n].adicionar(atividade)
+    return raiz
 
 
 # ----------------------------------------------------- GestorInstancias
@@ -127,22 +148,19 @@ def criar_instancia(activity_id, uc_codigo=UC_POR_OMISSAO):
 
 
 # ------------------------------------------------------- MotorProgresso
-def calcular_progresso(roteiro: list[Atividade], registos: dict, hoje: date) -> dict:
-    """Usa só a interface Atividade: concluida() e em_atraso()."""
-    concluidas = [a for a in roteiro if a.concluida(registos.get(a.id, {}))]
-    atrasadas = [a for a in roteiro if a.em_atraso(registos.get(a.id, {}), hoje)]
-    topicos = sorted({a.topico for a in roteiro})
-    topicos_concluidos = sum(
-        all(a.concluida(registos.get(a.id, {})) for a in roteiro if a.topico == t) for t in topicos)
+def calcular_progresso(roteiro: ElementoRoteiro, registos: dict, hoje: date) -> dict:
+    """Client do Composite: faz as mesmas perguntas à UC e a cada tópico."""
+    topicos = roteiro.topicos() if isinstance(roteiro, RoteiroUC) else []
     # tópico atual = o do próximo prazo ainda por chegar (ou o último tópico)
-    futuras = sorted((a for a in roteiro if a.prazo >= hoje), key=lambda a: a.prazo)
-    topico_atual = futuras[0].topico if futuras else topicos[-1]
+    futuras = sorted((a for a in roteiro.folhas() if a.prazo >= hoje), key=lambda a: a.prazo)
+    atual = futuras[0].topico if futuras else (topicos[-1].numero if topicos else 0)
     return {
-        "percentagem_roteiro": round(100 * len(concluidas) / len(roteiro)) if roteiro else 0,
-        "topicos_concluidos": topicos_concluidos,
-        "atividades_concluidas": len(concluidas),
-        "atividades_em_atraso": len(atrasadas),
-        "em_dia_topico_atual": not any(a.topico <= topico_atual for a in atrasadas),
+        "percentagem_roteiro": roteiro.percentagem(registos),
+        "topicos_concluidos": sum(t.concluido(registos) for t in topicos),
+        "atividades_concluidas": roteiro.contar_concluidas(registos),
+        "atividades_em_atraso": roteiro.contar_em_atraso(registos, hoje),
+        "em_dia_topico_atual": not any(t.contar_em_atraso(registos, hoje)
+                                       for t in topicos if t.numero <= atual),
     }
 
 
@@ -169,11 +187,15 @@ def obter_analytics(activity_id, base_url, hoje=None):
     return resultado
 
 
-def descrever_roteiro(activity_id):
-    """Lista as atividades criadas para a instância (para inspeção e testes)."""
-    instancia = criar_instancia(activity_id)
-    return {"activityID": activity_id, "uc_codigo": instancia["uc_codigo"],
-            "atividades": [a.descrever() for a in instancia["roteiro"]]}
+def descrever_roteiro(activity_id, std_id=None, hoje=None):
+    """Árvore do roteiro da instância. Com std_id, inclui o progresso do
+    estudante em cada nó (a mesma chamada serve a UC, os tópicos e as folhas)."""
+    raiz = criar_instancia(activity_id)["roteiro"]
+    if std_id is None:
+        return {"activityID": activity_id, **raiz.descrever()}
+    registos = REGISTOS_EXEMPLO.get(std_id, {})
+    return {"activityID": activity_id, "stdID": std_id,
+            **raiz.descrever(registos, hoje or date.today())}
 
 
 def pagina_qualitativa(tipo, activity_id, std_id, hoje=None):
@@ -182,9 +204,17 @@ def pagina_qualitativa(tipo, activity_id, std_id, hoje=None):
     roteiro = criar_instancia(activity_id)["roteiro"]
     v = {**EXEMPLOS[std_id], **calcular_progresso(roteiro, REGISTOS_EXEMPLO.get(std_id, {}), hoje or date.today())}
     if tipo == "pagina_progresso":
+        registos = REGISTOS_EXEMPLO.get(std_id, {})
+        linhas = "".join(
+            f"<tr><td>{t.nome}</td><td style='text-align:right'>{t.percentagem(registos)}%</td>"
+            f"<td style='text-align:right'>{t.contar_concluidas(registos)}/{t.contar_atividades()}</td>"
+            f"<td style='text-align:right'>{t.contar_em_atraso(registos, hoje or date.today())}</td></tr>"
+            for t in roteiro.topicos())
         corpo = (f"<p>Roteiro concluído: <b>{v['percentagem_roteiro']}%</b> · tópicos concluídos: "
                  f"{v['topicos_concluidos']} · atividades concluídas: {v['atividades_concluidas']} · "
-                 f"em atraso: {v['atividades_em_atraso']}</p>")
+                 f"em atraso: {v['atividades_em_atraso']}</p>"
+                 f"<table style='border-collapse:collapse' cellpadding='4' border='1'>"
+                 f"<tr><th>Tópico</th><th>%</th><th>Concluídas</th><th>Em atraso</th></tr>{linhas}</table>")
     else:
         horas = [8, 10, 7, 12, 9, 6][: max(1, v["horas_registadas"] // 9)]
         barras = "".join(

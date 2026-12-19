@@ -8,7 +8,8 @@ Serviços implementados (os cinco URL fixos do ficheiro de registo):
   POST /analytics         -> analytics_url       (analíticas de uma instância)
 
 Serviço auxiliar (fora do contrato da Inven!RA, para inspeção):
-  GET  /roteiro?activityID=...  -> atividades criadas pelo Factory Method
+  GET  /roteiro?activityID=...[&stdID=...]  -> árvore do roteiro (Composite), com as
+                                               folhas criadas pelo Factory Method
 
 O serviço "Provide activity" ainda não está implementado, como pede o enunciado.
 Neste ficheiro fica o papel do AdaptadorInvenRA da arquitetura do Tópico 3:
@@ -142,13 +143,13 @@ def analytics():
     return jsonify(dominio.obter_analytics(activity_id, base_url()))
 
 
-# ------------------------------- roteiro da instância (inspeção do Factory Method)
+# ------------------- roteiro da instância (inspeção do Factory Method e do Composite)
 @app.get("/roteiro")
 def roteiro():
     activity_id = request.args.get("activityID")
     if not activity_id:
         return jsonify({"erro": "Falta o parâmetro activityID"}), 400
-    return jsonify(dominio.descrever_roteiro(activity_id))
+    return jsonify(dominio.descrever_roteiro(activity_id, request.args.get("stdID")))
 
 
 # ------------------------------------------- páginas das analíticas qualitativas

@@ -1,4 +1,4 @@
-"""Testes do Factory Method e dos cinco serviços. Correr com: python -m unittest -v"""
+"""Testes do Factory Method, do Composite e dos serviços. Correr com: python -m unittest -v"""
 import unittest
 from datetime import date
 
@@ -6,6 +6,7 @@ import dominio
 from app import app
 from atividades import (Atividade, CriadorAtividade, Entrega, Leitura, ParticipacaoForum,
                         TesteFormativo, criador_para)
+from roteiro import ElementoRoteiro, GrupoRoteiro, RoteiroUC, Topico
 
 HOJE = date(2026, 12, 6)
 
@@ -45,14 +46,15 @@ class FactoryMethodTest(unittest.TestCase):
                 return Podcast(**comuns)
 
         a = CriadorPodcast().construir({"id": "p", "titulo": "t", "topico": 1, "prazo": "2026-12-01"})
-        r = dominio.calcular_progresso([a], {"p": {"minutos": 25}}, HOJE)
+        uc = RoteiroUC("X", "UC de teste").adicionar(Topico(1).adicionar(a))
+        r = dominio.calcular_progresso(uc, {"p": {"minutos": 25}}, HOJE)
         self.assertEqual(r["atividades_concluidas"], 1)
 
 
 class ProgressoTest(unittest.TestCase):
     def test_valores_dos_estudantes_de_exemplo(self):
         roteiro = dominio.montar_roteiro("22304")
-        self.assertEqual(len(roteiro), 12)
+        self.assertEqual(roteiro.contar_atividades(), 12)
         r1 = dominio.calcular_progresso(roteiro, dominio.REGISTOS_EXEMPLO["1001"], HOJE)
         r2 = dominio.calcular_progresso(roteiro, dominio.REGISTOS_EXEMPLO["1002"], HOJE)
         self.assertEqual(r1["atividades_concluidas"], 10)
@@ -60,6 +62,42 @@ class ProgressoTest(unittest.TestCase):
         self.assertTrue(r1["em_dia_topico_atual"])
         self.assertEqual(r2["atividades_em_atraso"], 4)
         self.assertFalse(r2["em_dia_topico_atual"])
+
+
+class CompositeTest(unittest.TestCase):
+    def setUp(self):
+        self.roteiro = dominio.montar_roteiro("22304")
+        self.reg = dominio.REGISTOS_EXEMPLO["1002"]
+
+    def test_arvore_uc_topicos_atividades(self):
+        self.assertIsInstance(self.roteiro, RoteiroUC)
+        topicos = self.roteiro.topicos()
+        self.assertEqual([t.numero for t in topicos], [1, 2, 3, 4, 5])
+        for t in topicos:
+            self.assertTrue(all(isinstance(f, Atividade) for f in t.filhos))
+
+    def test_folha_e_grupo_tem_a_mesma_interface(self):
+        topico1 = self.roteiro.topicos()[0]
+        folha = topico1.filhos[0]
+        for no in (self.roteiro, topico1, folha):
+            self.assertIsInstance(no, ElementoRoteiro)
+            self.assertIn(no.percentagem(self.reg), range(0, 101))
+        self.assertEqual(folha.contar_atividades(), 1)
+        self.assertTrue(topico1.concluido(self.reg))
+
+    def test_grupo_agrega_os_filhos(self):
+        soma = sum(t.contar_concluidas(self.reg) for t in self.roteiro.topicos())
+        self.assertEqual(self.roteiro.contar_concluidas(self.reg), soma)
+        self.assertEqual(self.roteiro.contar_em_atraso(self.reg, HOJE), 4)
+
+    def test_grupos_aninhados(self):
+        bloco = GrupoRoteiro("Bloco A")
+        bloco.adicionar(self.roteiro.topicos()[0]).adicionar(self.roteiro.topicos()[1])
+        self.assertEqual(bloco.contar_atividades(), 4)
+
+    def test_folha_nao_gere_filhos(self):
+        folha = self.roteiro.folhas()[0]
+        self.assertFalse(hasattr(folha, "adicionar"))
 
 
 class ServicosTest(unittest.TestCase):
@@ -83,8 +121,15 @@ class ServicosTest(unittest.TestCase):
 
     def test_roteiro_mostra_classes_criadas(self):
         r = self.c.get("/roteiro?activityID=fm1").get_json()
-        classes = {a["classe"] for a in r["atividades"]}
+        self.assertEqual(r["tipo"], "uc")
+        classes = {a["classe"] for t in r["filhos"] for a in t["filhos"]}
         self.assertEqual(classes, {"Leitura", "TesteFormativo", "ParticipacaoForum", "Entrega"})
+
+
+    def test_roteiro_com_progresso_do_estudante(self):
+        r = self.c.get("/roteiro?activityID=fm1&stdID=1001").get_json()
+        self.assertIn("percentagem", r)
+        self.assertTrue(all("percentagem" in t for t in r["filhos"]))
 
 
 if __name__ == "__main__":
