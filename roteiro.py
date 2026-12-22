@@ -26,6 +26,16 @@ Opção de desenho: segui a variante "segura" quanto à gestão de filhos. Os
 métodos adicionar() e remover() só existem em GrupoRoteiro, porque uma
 atividade nunca tem filhos (Gamma et al., 1995, p. 167-168, "transparency
 versus safety").
+
+Restrição da hierarquia (melhoria após o debate no fórum do Tópico 5): o
+GoF nota que o Composite torna difícil restringir os componentes de um
+composto (p. 165). Cada grupo declara em aceita() que filhos admite e
+adicionar() recusa logo os outros, porque uma árvore mal montada não dá erro,
+dá percentagens erradas. A interface usada no cálculo do progresso não muda.
+Hoje: RoteiroUC aceita tópicos; Topico aceita só folhas (atividades).
+
+Grupo vazio: não tem percentagem (None) e não está concluído. Devolver 0%
+faria parecer atrasado e "0 de 0 concluídas" faria parecer concluído.
 """
 from abc import ABC, abstractmethod
 from datetime import date
@@ -63,11 +73,13 @@ class ElementoRoteiro(ABC):
 
     # Operações definidas uma vez para folhas e grupos
     def concluido(self, registos: dict) -> bool:
-        return self.contar_concluidas(registos) == self.contar_atividades()
-
-    def percentagem(self, registos: dict) -> int:
         total = self.contar_atividades()
-        return round(100 * self.contar_concluidas(registos) / total) if total else 0
+        return total > 0 and self.contar_concluidas(registos) == total
+
+    def percentagem(self, registos: dict) -> int | None:
+        """None quando não há atividades: sem dados não há percentagem."""
+        total = self.contar_atividades()
+        return round(100 * self.contar_concluidas(registos) / total) if total else None
 
 
 class GrupoRoteiro(ElementoRoteiro):
@@ -84,7 +96,14 @@ class GrupoRoteiro(ElementoRoteiro):
         return self._nome
 
     # gestão de filhos (só nos grupos: variante segura)
+    def aceita(self, elemento: ElementoRoteiro) -> bool:
+        """Regra de composição do domínio; as subclasses restringem-na."""
+        return isinstance(elemento, ElementoRoteiro)
+
     def adicionar(self, elemento: ElementoRoteiro) -> "GrupoRoteiro":
+        if not self.aceita(elemento):
+            raise TypeError(f"{type(self).__name__} '{self.nome}' não aceita "
+                            f"{type(elemento).__name__} como filho")
         self._filhos.append(elemento)
         return self
 
@@ -106,14 +125,16 @@ class GrupoRoteiro(ElementoRoteiro):
         return sum(f.contar_em_atraso(registos, hoje) for f in self._filhos)
 
     def prazo_final(self):
-        return max(f.prazo_final() for f in self._filhos)
+        prazos = [p for p in (f.prazo_final() for f in self._filhos) if p is not None]
+        return max(prazos) if prazos else None
 
     def folhas(self):
         return [a for f in self._filhos for a in f.folhas()]
 
     def descrever(self, registos=None, hoje=None):
+        prazo = self.prazo_final()
         d = {"tipo": self.tipo, "nome": self.nome, "atividades": self.contar_atividades(),
-             "prazo_final": self.prazo_final().isoformat()}
+             "prazo_final": prazo.isoformat() if prazo else None}
         if registos is not None:
             d["percentagem"] = self.percentagem(registos)
             d["concluido"] = self.concluido(registos)
@@ -130,6 +151,10 @@ class Topico(GrupoRoteiro):
         super().__init__(nome or f"Tópico {numero}")
         self.numero = numero
 
+    def aceita(self, elemento):
+        # um tópico só tem atividades (folhas), nunca outros grupos
+        return isinstance(elemento, ElementoRoteiro) and not isinstance(elemento, GrupoRoteiro)
+
 
 class RoteiroUC(GrupoRoteiro):
     tipo = "uc"
@@ -137,6 +162,10 @@ class RoteiroUC(GrupoRoteiro):
     def __init__(self, codigo: str, nome: str):
         super().__init__(nome)
         self.codigo = codigo
+
+    def aceita(self, elemento):
+        # para blocos de tópicos no futuro, basta acrescentar o tipo aqui
+        return isinstance(elemento, Topico)
 
     def topicos(self) -> list:
         return [f for f in self.filhos if isinstance(f, Topico)]

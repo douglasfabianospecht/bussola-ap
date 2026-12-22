@@ -45,7 +45,7 @@ O roteiro é uma árvore: a UC tem tópicos e cada tópico tem atividades. Todos
 | Composite | `GrupoRoteiro`, com `Topico` e `RoteiroUC` (`roteiro.py`) |
 | Client | `dominio.calcular_progresso`, `dominio.pagina_qualitativa` |
 
-Segui a variante "segura" do GoF: `adicionar()` e `remover()` só existem nos grupos. Os valores das analíticas são os mesmos do Tópico 4; mudou a forma de os calcular.
+Segui a variante "segura" do GoF: `adicionar()` e `remover()` só existem nos grupos. Depois do debate no fórum, cada grupo passou a declarar em `aceita()` que filhos admite (a UC aceita tópicos; um tópico aceita só atividades) e `adicionar()` recusa logo os outros. Um grupo vazio devolve percentagem `None` e não conta como concluído. Os valores das analíticas são os mesmos do Tópico 4; mudou a forma de os calcular.
 
 ## Executar localmente
 

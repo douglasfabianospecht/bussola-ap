@@ -155,7 +155,7 @@ def calcular_progresso(roteiro: ElementoRoteiro, registos: dict, hoje: date) -> 
     futuras = sorted((a for a in roteiro.folhas() if a.prazo >= hoje), key=lambda a: a.prazo)
     atual = futuras[0].topico if futuras else (topicos[-1].numero if topicos else 0)
     return {
-        "percentagem_roteiro": roteiro.percentagem(registos),
+        "percentagem_roteiro": roteiro.percentagem(registos) or 0,  # contrato: inteiro
         "topicos_concluidos": sum(t.concluido(registos) for t in topicos),
         "atividades_concluidas": roteiro.contar_concluidas(registos),
         "atividades_em_atraso": roteiro.contar_em_atraso(registos, hoje),
@@ -206,7 +206,8 @@ def pagina_qualitativa(tipo, activity_id, std_id, hoje=None):
     if tipo == "pagina_progresso":
         registos = REGISTOS_EXEMPLO.get(std_id, {})
         linhas = "".join(
-            f"<tr><td>{t.nome}</td><td style='text-align:right'>{t.percentagem(registos)}%</td>"
+            f"<tr><td>{t.nome}</td><td style='text-align:right'>"
+            f"{'—' if t.percentagem(registos) is None else str(t.percentagem(registos)) + '%'}</td>"
             f"<td style='text-align:right'>{t.contar_concluidas(registos)}/{t.contar_atividades()}</td>"
             f"<td style='text-align:right'>{t.contar_em_atraso(registos, hoje or date.today())}</td></tr>"
             for t in roteiro.topicos())

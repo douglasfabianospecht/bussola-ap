@@ -100,6 +100,34 @@ class CompositeTest(unittest.TestCase):
         self.assertFalse(hasattr(folha, "adicionar"))
 
 
+class RestricoesCompositeTest(unittest.TestCase):
+    """Melhorias sugeridas no fórum do Tópico 5 (regras de composição e grupo vazio)."""
+
+    def setUp(self):
+        self.folha = criador_para("leitura").construir(
+            {"id": "x", "titulo": "t", "topico": 1, "prazo": "2026-12-01"})
+
+    def test_topico_so_aceita_atividades(self):
+        with self.assertRaises(TypeError):
+            Topico(1).adicionar(Topico(2))
+
+    def test_uc_so_aceita_topicos(self):
+        with self.assertRaises(TypeError):
+            RoteiroUC("X", "UC").adicionar(self.folha)
+        RoteiroUC("X", "UC").adicionar(Topico(1).adicionar(self.folha))
+
+    def test_topico_vazio_nao_tem_percentagem_nem_esta_concluido(self):
+        vazio = Topico(9)
+        self.assertIsNone(vazio.percentagem({}))
+        self.assertFalse(vazio.concluido({}))
+        self.assertIsNone(vazio.descrever({})["prazo_final"])
+
+    def test_topico_vazio_nao_conta_como_concluido_na_uc(self):
+        uc = RoteiroUC("X", "UC").adicionar(Topico(1).adicionar(self.folha)).adicionar(Topico(2))
+        r = dominio.calcular_progresso(uc, {"x": {"lida": True}}, HOJE)
+        self.assertEqual((r["topicos_concluidos"], r["percentagem_roteiro"]), (1, 100))
+
+
 class ServicosTest(unittest.TestCase):
     def setUp(self):
         self.c = app.test_client()
