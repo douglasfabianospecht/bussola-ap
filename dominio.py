@@ -173,15 +173,22 @@ def obter_analytics(activity_id, base_url, hoje=None):
     for std_id, v in EXEMPLOS.items():
         valores = {**v, **calcular_progresso(instancia["roteiro"], REGISTOS_EXEMPLO.get(std_id, {}), hoje)}
         q = f"activityID={quote(str(activity_id))}&stdID={std_id}"
+        qualitativos = {
+            "pagina_progresso": f"{base_url}/qual/pagina_progresso?{q}",
+            "grafico_horas": f"{base_url}/qual/grafico_horas?{q}",
+            "ultima_reflexao": v["ultima_reflexao"],
+        }
         resultado.append({
             "inveniraStdID": std_id,
+            # Cada indicador leva name, type e value, com o type do contrato
+            # publicado em analytics_list_url (pedido do docente, dez. 2026).
             "quantAnalytics": [
-                {"name": a["name"], "value": valores[a["name"]]} for a in CONTRATO_ANALYTICS["quantAnalytics"]
+                {"name": a["name"], "type": a["type"], "value": valores[a["name"]]}
+                for a in CONTRATO_ANALYTICS["quantAnalytics"]
             ],
             "qualAnalytics": [
-                {"pagina_progresso": f"{base_url}/qual/pagina_progresso?{q}"},
-                {"grafico_horas": f"{base_url}/qual/grafico_horas?{q}"},
-                {"ultima_reflexao": v["ultima_reflexao"]},
+                {"name": a["name"], "type": a["type"], "value": qualitativos[a["name"]]}
+                for a in CONTRATO_ANALYTICS["qualAnalytics"]
             ],
         })
     return resultado

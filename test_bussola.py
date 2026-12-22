@@ -144,8 +144,14 @@ class ServicosTest(unittest.TestCase):
         self.assertTrue(url.endswith("/atividade?activityID=fm1"))
         dados = self.c.post("/analytics", json={"activityID": "fm1"}).get_json()
         self.assertEqual(len(dados), 2)
-        nomes = [q["name"] for q in dados[0]["quantAnalytics"]]
-        self.assertEqual(nomes, [a["name"] for a in dominio.CONTRATO_ANALYTICS["quantAnalytics"]])
+        for chave in ("quantAnalytics", "qualAnalytics"):
+            itens = dados[0][chave]
+            contrato = dominio.CONTRATO_ANALYTICS[chave]
+            self.assertEqual([(i["name"], i["type"]) for i in itens],
+                             [(a["name"], a["type"]) for a in contrato])
+            self.assertTrue(all(set(i) == {"name", "type", "value"} for i in itens))
+        url = dados[0]["qualAnalytics"][0]["value"]
+        self.assertEqual(self.c.get(url.replace("http://localhost", "")).status_code, 200)
 
     def test_roteiro_mostra_classes_criadas(self):
         r = self.c.get("/roteiro?activityID=fm1").get_json()

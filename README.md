@@ -13,7 +13,7 @@ Tecnologia: Python 3, Flask e Gunicorn, alojado no Render.
 | json_params_url | `GET /json-params` | Lista JSON dos 7 parâmetros |
 | user_url (deploy) | `GET /deploy?activityID=<id>` | URL de acesso à instância (texto) |
 | analytics_list_url | `GET /analytics-list` | JSON com `qualAnalytics` e `quantAnalytics` |
-| analytics_url | `POST /analytics` com `{"activityID": "<id>"}` | Analíticas de exemplo por estudante |
+| analytics_url | `POST /analytics` com `{"activityID": "<id>"}` | Analíticas por estudante; cada indicador (quantitativo ou qualitativo) traz `name`, `type` e `value`, com o `type` publicado em `/analytics-list` |
 
 Serviço auxiliar, fora do contrato da Inven!RA: `GET /roteiro?activityID=<id>` devolve a árvore do roteiro (UC → tópicos → atividades), com a classe concreta de cada atividade. Com `&stdID=1001` (ou `1002`) inclui o progresso desse estudante em cada nó.
 
